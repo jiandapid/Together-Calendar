@@ -1,0 +1,53 @@
+# Builds Together.app on a GitHub Mac from together-src.zip and publishes Together-<version>-mac.dmg as a Release.
+name: Build Mac app
+on:
+  push:
+    paths: ['together-src.zip', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for the source
+        id: src
+        run: if [ -f together-src.zip ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "together-src.zip not uploaded yet"; fi
+      - uses: actions/setup-node@v4
+        if: steps.src.outputs.ok
+        with:
+          node-version: 20
+      - name: Unpack and build the calendar
+        if: steps.src.outputs.ok
+        run: |
+          unzip -q together-src.zip -d src
+          cd src/app && npm ci && npm run build
+      - name: Package Together.app
+        if: steps.src.outputs.ok
+        working-directory: src/desktop
+        run: |
+          npm ci
+          SKIP_WEB_BUILD=1 node scripts/sync-web.mjs
+          node scripts/package-mac.mjs
+      - name: Make the .dmg
+        if: steps.src.outputs.ok
+        working-directory: src/desktop
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p dmg && ditto out/Together-darwin-arm64/Together.app dmg/Together.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Together" -srcfolder dmg -ov -format UDZO "Together-$VERSION-mac.dmg"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Publish the release
+        if: steps.src.outputs.ok
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: Together ${{ env.VERSION }}
+          files: src/desktop/Together-*-mac.dmg
+          make_latest: true
+          body: |
+            Download **Together-${{ env.VERSION }}-mac.dmg**, open it, and drag Together into Applications.
+            First launch: if macOS says it can't check the app, open System Settings → Privacy & Security and click **Open Anyway**.
+            After that, Together updates itself.
