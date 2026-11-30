@@ -1,4 +1,6 @@
-# Builds Together.app on a GitHub Mac from together-src.zip and publishes Together-<version>-mac.dmg as a Release.
+# Builds Together on a GitHub Mac from together-src.zip: makes Together-<version>-mac.dmg (Releases page)
+# and publishes the signed over-the-air update that installed apps download automatically.
+# All the steps live in ci/build.sh inside the zip, so this file rarely needs to change.
 name: Build Mac app
 on:
   push:
@@ -11,36 +13,18 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check for the source
-        id: src
-        run: if [ -f together-src.zip ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "together-src.zip not uploaded yet"; fi
       - uses: actions/setup-node@v4
-        if: steps.src.outputs.ok
         with:
           node-version: 20
-      - name: Unpack and build the calendar
-        if: steps.src.outputs.ok
+      - name: Build Together.app and publish the update
+        id: build
         run: |
           unzip -q together-src.zip -d src
-          cd src/app && npm ci && npm run build
-      - name: Package Together.app
-        if: steps.src.outputs.ok
-        working-directory: src/desktop
-        run: |
-          npm ci
-          SKIP_WEB_BUILD=1 node scripts/sync-web.mjs
-          node scripts/package-mac.mjs
-      - name: Make the .dmg
-        if: steps.src.outputs.ok
-        working-directory: src/desktop
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          mkdir -p dmg && ditto out/Together-darwin-arm64/Together.app dmg/Together.app
-          ln -s /Applications dmg/Applications
-          hdiutil create -volname "Together" -srcfolder dmg -ov -format UDZO "Together-$VERSION-mac.dmg"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if [ ! -f src/ci/build.sh ]; then echo "This zip has no ci/build.sh yet - nothing to build."; exit 0; fi
+          bash src/ci/build.sh
+          echo "built=1" >> "$GITHUB_OUTPUT"
       - name: Publish the release
-        if: steps.src.outputs.ok
+        if: steps.build.outputs.built
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
