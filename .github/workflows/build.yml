@@ -1,6 +1,7 @@
 # Builds Together on a GitHub Mac from together-src.zip: makes Together-<version>-mac.dmg (Releases page)
 # and publishes the signed over-the-air update that installed apps download automatically.
-# All the steps live in ci/build.sh inside the zip, so this file rarely needs to change.
+# It also publishes the web version to GitHub Pages (add it to an iPhone home screen).
+# All the steps live in ci/build.sh and ci/web.sh inside the zip, so this file rarely needs to change.
 name: Build Mac app
 on:
   push:
@@ -37,3 +38,29 @@ jobs:
             Download **Together-${{ env.VERSION }}-mac.dmg**, open it, and drag Together into Applications.
             First launch: if macOS says it can't check the app, open System Settings → Privacy & Security and click **Open Anyway**.
             After that, Together updates itself.
+
+  web:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build the web app
+        run: |
+          unzip -q together-src.zip -d src
+          bash src/ci/web.sh
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: src/app/dist
+      - name: Publish to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
